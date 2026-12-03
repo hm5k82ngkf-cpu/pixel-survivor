@@ -278,4 +278,38 @@ for (let f = 0; f < 600; f++){
 }
 console.log('    旋转至横屏 832×320 运行 10s 正常，射程=' + cm.boltRange.toFixed(0) + ' 出生距离=' + cm.spawnDist.toFixed(0));
 
+/* 5. 竖屏 / 移动端视口 */
+console.log('[5] 竖屏与移动端视口');
+const c5 = new GameCoreCtor({ mobile: true });
+c5.resize(320, 693);   /* 模拟 390×844 手机竖屏 */
+if (c5.VW !== 320 || c5.VH !== 693) { console.error('[5] resize 未生效'); process.exit(1); }
+if (c5.capEnemies !== 320 || c5.capGems !== 260 || c5.capParts !== 240 || c5.capTexts !== 80) {
+  console.error('[5] 移动端实体上限未生效'); process.exit(1);
+}
+c5.start();
+c5.weapons.orbit.owned = true; c5.weapons.aura.owned = true;
+for (let f = 0; f < 60 * 90; f++) {
+  c5.update(1 / 60, aiInput(c5, f / 60));
+  while (c5.pendingLevels > 0) {
+    const ch = c5.getChoices();
+    if (ch.length === 0) { c5.pendingLevels = 0; break; }
+    c5.applyUpgrade(ch[0].id);
+  }
+  if (c5.enemies.length > c5.enemyCap() + 1) { console.error('[5] 移动端敌数超上限'); process.exit(1); }
+  if (f % 15 === 0) c5.render(fakeCtx, f * 1000 / 60);
+}
+/* 相机钳制必须适配新视口 */
+const camOkX = c5.cam.x >= 0 && c5.cam.x <= c5.W - c5.VW;
+const camOkY = c5.cam.y >= 0 && c5.cam.y <= c5.H - c5.VH;
+if (!camOkX || !camOkY) { console.error(`[5] 相机越界: ${c5.cam.x},${c5.cam.y}`); process.exit(1); }
+console.log(`    竖屏 90s 正常 · 视口 ${c5.VW}×${c5.VH} · 击杀=${c5.kills} · 相机在界内`);
+
+/* 极端比例钳制 */
+const c6 = new GameCoreCtor();
+c6.resize(320, 832);   /* 极端竖长 */
+if (c6.VW !== 320 || c6.VH !== 832) { console.error('[5] 极端竖屏 resize 异常'); process.exit(1); }
+c6.resize(832, 320);   /* 极端横宽 */
+if (c6.VW !== 832 || c6.VH !== 320) { console.error('[5] 极端横屏 resize 异常'); process.exit(1); }
+console.log('    极端比例 resize 正常');
+
 console.log('\n✅ 全部稳定性测试通过');

@@ -10,11 +10,11 @@
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;background:#07090d;overflow:hidden}
 body{display:flex;align-items:center;justify-content:center;font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none;-webkit-touch-callout:none}
-#stage{position:relative;width:min(100vw,260vh);height:min(100vh,38.46vw);background:#0a0f0a;box-shadow:0 0 60px rgba(0,0,0,.9);overflow:hidden}
+#stage{position:relative;width:min(100vw,177.78vh);height:min(56.25vw,100vh);background:#0a0f0a;box-shadow:0 0 60px rgba(0,0,0,.9);overflow:hidden}
 canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none;cursor:crosshair}
 /* ---- HUD ---- */
 #hud{position:absolute;left:0;top:0;right:0;padding:calc(6px + env(safe-area-inset-top)) 8px 6px;pointer-events:none;display:none;z-index:4}
-.bars{display:flex;gap:6px;align-items:center}
+.bars{display:flex;gap:6px;align-items:center;padding-right:102px}
 .bar{flex:1;height:11px;background:rgba(0,0,0,.6);border:2px solid rgba(255,255,255,.35);border-radius:6px;overflow:hidden}
 #hp-fill{height:100%;width:100%;background:linear-gradient(90deg,#e8483c,#ff8a5c);transition:width .12s linear}
 #xp-fill{height:100%;width:0%;background:linear-gradient(90deg,#3fb7ff,#8df0ff);transition:width .12s linear}
@@ -1154,14 +1154,23 @@ function boot(){
   };
 
   /* 视口自适应：内部分辨率随屏幕比例调整，横屏/竖屏都铺满 */
+  var stage = document.getElementById('stage');
   function resizeCanvas(){
-    var cw = canvas.clientWidth, ch = canvas.clientHeight;
-    if (!cw || !ch) return;
-    var aspect = clamp(cw / ch, 1 / 2.6, 2.6);
+    var vw = window.innerWidth, vh = window.innerHeight;
+    if (!vw || !vh) return;
+    var devA = vw / vh;
+    /* 比例钳制在 [1/2.6, 2.6] 内，超出部分留黑边 */
+    var stageA = clamp(devA, 1 / 2.6, 2.6);
+    var sw, sh;
+    if (stageA >= devA){ sw = vw; sh = vw / stageA; }
+    else { sh = vh; sw = vh * stageA; }
+    stage.style.width = Math.floor(sw) + 'px';
+    stage.style.height = Math.floor(sh) + 'px';
+
     var SHORT = 320;
     var iw, ih;
-    if (aspect >= 1){ iw = Math.round(SHORT * aspect); ih = SHORT; }
-    else { iw = SHORT; ih = Math.round(SHORT / aspect); }
+    if (stageA >= 1){ iw = Math.round(SHORT * stageA); ih = SHORT; }
+    else { iw = SHORT; ih = Math.round(SHORT / stageA); }
     if (canvas.width !== iw || canvas.height !== ih){
       canvas.width = iw; canvas.height = ih;
       ctx.imageSmoothingEnabled = false;
