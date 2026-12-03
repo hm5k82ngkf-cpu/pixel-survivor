@@ -3,16 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07090d">
 <title>像素割草 · 暗夜幸存者</title>
 <style>
 :root{--gold:#ffd75e;--cyan:#4be8c8;--red:#ff5d5d}
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;background:#07090d;overflow:hidden}
-body{display:flex;align-items:center;justify-content:center;font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
-#stage{position:relative;width:min(100vw,177.78vh);height:min(56.25vw,100vh);background:#0a0f0a;box-shadow:0 0 60px rgba(0,0,0,.9)}
+body{display:flex;align-items:center;justify-content:center;font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none;-webkit-touch-callout:none}
+#stage{position:relative;width:min(100vw,260vh);height:min(100vh,38.46vw);background:#0a0f0a;box-shadow:0 0 60px rgba(0,0,0,.9);overflow:hidden}
 canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none;cursor:crosshair}
 /* ---- HUD ---- */
-#hud{position:absolute;left:0;top:0;right:0;padding:6px 8px;pointer-events:none;display:none;z-index:4}
+#hud{position:absolute;left:0;top:0;right:0;padding:calc(6px + env(safe-area-inset-top)) 8px 6px;pointer-events:none;display:none;z-index:4}
 .bars{display:flex;gap:6px;align-items:center}
 .bar{flex:1;height:11px;background:rgba(0,0,0,.6);border:2px solid rgba(255,255,255,.35);border-radius:6px;overflow:hidden}
 #hp-fill{height:100%;width:100%;background:linear-gradient(90deg,#e8483c,#ff8a5c);transition:width .12s linear}
@@ -21,9 +22,9 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
 .chip{font-size:11px;font-weight:bold;color:#fff;background:rgba(10,14,20,.7);border:1px solid rgba(255,255,255,.25);border-radius:5px;padding:2px 7px;text-shadow:0 1px 2px #000;font-variant-numeric:tabular-nums}
 .chip b{color:var(--gold)}
 /* ---- 图标按钮 ---- */
-.iconbtn{position:absolute;top:6px;z-index:8;width:34px;height:34px;border-radius:8px;border:2px solid rgba(255,255,255,.35);background:rgba(10,14,20,.7);color:#fff;font-size:16px;line-height:1;pointer-events:auto;cursor:pointer}
-#btnPause{right:8px}
-#btnMute{right:50px}
+.iconbtn{position:absolute;top:calc(6px + env(safe-area-inset-top));z-index:8;width:40px;height:40px;border-radius:10px;border:2px solid rgba(255,255,255,.35);background:rgba(10,14,20,.7);color:#fff;font-size:18px;line-height:1;pointer-events:auto;cursor:pointer;touch-action:manipulation}
+#btnPause{right:calc(8px + env(safe-area-inset-right))}
+#btnMute{right:calc(56px + env(safe-area-inset-right))}
 .iconbtn:active{transform:scale(.92)}
 /* ---- 摇杆 ---- */
 #joy{position:absolute;z-index:6;display:none;pointer-events:none}
@@ -51,6 +52,16 @@ h2.big{font-size:clamp(22px,6vw,34px);color:var(--gold);text-shadow:0 2px 0 #6b4
 .hint{color:#7d8a99;font-size:12px}
 #pauseOver h2{color:#fff;font-size:26px;letter-spacing:4px}
 #pauseOver p{color:#8fa0b3;font-size:13px}
+/* ---- 触屏设备增强 ---- */
+.btn,.card{touch-action:manipulation}
+@media (pointer:coarse){
+  .bar{height:14px}
+  .chip{font-size:13px;padding:3px 9px}
+  .btn{font-size:19px;padding:14px 40px}
+  .card{width:min(28vw,150px);min-height:120px}
+  .help{font-size:14px}
+  .hint{font-size:13px}
+}
 </style>
 </head>
 <body>
@@ -323,9 +334,12 @@ var UPGRADES = [
 ];
 
 /* ---------- 游戏核心 ---------- */
-function GameCore(){
+function GameCore(opts){
+  this.opts = opts || {};
   this.W = 2560; this.H = 2560;
   this.VW = 512; this.VH = 288;
+  this.spawnDist = 560;
+  this.boltRange = 460;
   this.state = 'MENU';
   this.tiles = makeTiles();
   this.decor = [];
@@ -333,6 +347,15 @@ function GameCore(){
   this.hook = { onLevelUp:function(){}, onDeath:function(){}, sfx:function(){} };
   this.reset();
 }
+
+/* 视口尺寸自适应：横屏/竖屏通用，出生距离与射程随视野联动 */
+GameCore.prototype.resize = function(vw, vh){
+  this.VW = Math.max(160, Math.round(vw));
+  this.VH = Math.max(160, Math.round(vh));
+  this.spawnDist = Math.sqrt(this.VW * this.VW + this.VH * this.VH) / 2 + 70;
+  this.boltRange = Math.max(460, Math.min(this.VW, this.VH) * 1.1);
+  this._vign = null;   /* 暗角缓存随尺寸失效 */
+};
 
 GameCore.prototype.reset = function(){
   var self = this;
@@ -342,8 +365,13 @@ GameCore.prototype.reset = function(){
   this.stats = { dmgMul:1, rateMul:1, spdMul:1, maxHp:100, hp:100, magnet:1,
                  armor:0, bullets:1, bSpeed:1, orbCount:1, orbSpeed:1, auraR:1, auraPow:1, regen:0 };
   this.player = { x:this.W/2, y:this.H/2, r:6, spd:150, inv:0, face:1 };
+  this.mobile = !!this.opts.mobile;
   this.enemies = []; this.bullets = []; this.gems = [];
   this.parts = []; this.texts = []; this.pulses = [];
+  this.capParts = this.mobile ? 240 : 400;
+  this.capTexts = this.mobile ? 80 : 120;
+  this.capGems  = this.mobile ? 260 : 320;
+  this.capEnemies = this.mobile ? 320 : 400;
   this.grid = makeGrid(72);
   this.weapons = { bolt:{ owned:true, cd:0.5 }, orbit:{ owned:false, angle:0 }, aura:{ owned:false, tick:0 } };
   this.spawnT = 0.6; this.nextBoss = 90;
@@ -371,7 +399,7 @@ var ETYPES = {
 };
 
 GameCore.prototype.enemyCap = function(){
-  return Math.min(110 + Math.floor(this.time / 2), 400);
+  return Math.min(110 + Math.floor(this.time / 2), this.capEnemies);
 };
 
 GameCore.prototype.spawnEnemy = function(type, x, y){
@@ -402,7 +430,7 @@ GameCore.prototype.spawnWave = function(){
     var type = 'slime';
     if (this.time > 110 && r < 0.22) type = 'skele';
     else if (this.time > 35 && r < 0.55) type = 'bat';
-    var a = rand(0, TAU), d = rand(480, 620);
+    var a = rand(0, TAU), d = this.spawnDist + rand(0, 140);
     var x = clamp(p.x + Math.cos(a) * d, 20, this.W - 20);
     var y = clamp(p.y + Math.sin(a) * d, 20, this.H - 20);
     this.spawnEnemy(type, x, y);
@@ -411,7 +439,7 @@ GameCore.prototype.spawnWave = function(){
 
 GameCore.prototype.spawnBoss = function(){
   var p = this.player;
-  var a = rand(0, TAU), d = 540;
+  var a = rand(0, TAU), d = this.spawnDist + 40;
   var x = clamp(p.x + Math.cos(a) * d, 40, this.W - 40);
   var y = clamp(p.y + Math.sin(a) * d, 40, this.H - 40);
   var e = this.spawnEnemy('boss', x, y);
@@ -421,11 +449,11 @@ GameCore.prototype.spawnBoss = function(){
 
 /* ---------- 特效 ---------- */
 GameCore.prototype.addParticle = function(x, y, vx, vy, life, color, size){
-  if (this.parts.length >= 400) this.parts.shift();
+  if (this.parts.length >= this.capParts) this.parts.shift();
   this.parts.push({ x:x, y:y, vx:vx, vy:vy, life:life, max:life, color:color, size:size });
 };
 GameCore.prototype.addText = function(x, y, txt, color, size){
-  if (this.texts.length >= 120) this.texts.shift();
+  if (this.texts.length >= this.capTexts) this.texts.shift();
   this.texts.push({ x:x, y:y, vy:-26, life:0.8, max:0.8, txt:String(txt), color:color, size:size || 9 });
 };
 GameCore.prototype.burst = function(x, y, color, n){
@@ -466,7 +494,7 @@ GameCore.prototype.killEnemy = function(e, sx, sy){
 };
 
 GameCore.prototype.dropGem = function(kind, x, y){
-  if (this.gems.length >= 320) return;
+  if (this.gems.length >= this.capGems) return;
   var a = rand(0, TAU), sp = rand(20, 60);
   this.gems.push({ kind:kind, x:x, y:y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, life:60, r:5, spr:SPRITES[kind] });
 };
@@ -717,7 +745,7 @@ GameCore.prototype.weaponBolt = function(dt){
   w.cd -= dt;
   if (w.cd > 0) return;
   var p = this.player;
-  var tgt = this.nearestEnemy(460);
+  var tgt = this.nearestEnemy(this.boltRange);
   if (!tgt) return;
   w.cd = 1.0 / this.stats.rateMul;
   var base = Math.atan2(tgt.y - p.y, tgt.x - p.x);
@@ -1037,7 +1065,8 @@ GameCore.prototype.render = function(ctx, now){
 
   /* 暗角 */
   if (!this._vign){
-    var v = ctx.createRadialGradient(this.VW/2, this.VH/2, this.VH*0.45, this.VW/2, this.VH/2, this.VH*0.95);
+    var v = ctx.createRadialGradient(this.VW/2, this.VH/2, Math.min(this.VW, this.VH) * 0.45,
+                                     this.VW/2, this.VH/2, Math.max(this.VW, this.VH) * 0.55);
     v.addColorStop(0, 'rgba(0,0,0,0)');
     v.addColorStop(1, 'rgba(0,0,0,0.55)');
     this._vign = v;
@@ -1108,9 +1137,43 @@ function boot(){
   var ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
 
-  var core = new GameCore();
+  var isMobile = false;
+  try{
+    isMobile = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+               Math.min(window.innerWidth, window.innerHeight) < 820;
+  }catch(e){}
+
+  var core = new GameCore({ mobile: isMobile });
   var sfx = makeSfx();
-  core.hook.sfx = function(n){ sfx.play(n); };
+  core.hook.sfx = function(n){
+    sfx.play(n);
+    /* 触屏设备轻震动反馈 */
+    if (isMobile && (n === 'hurt' || n === 'levelup' || n === 'death' || n === 'bossdie') && navigator.vibrate){
+      try{ navigator.vibrate(n === 'levelup' ? 25 : 15); }catch(e){}
+    }
+  };
+
+  /* 视口自适应：内部分辨率随屏幕比例调整，横屏/竖屏都铺满 */
+  function resizeCanvas(){
+    var cw = canvas.clientWidth, ch = canvas.clientHeight;
+    if (!cw || !ch) return;
+    var aspect = clamp(cw / ch, 1 / 2.6, 2.6);
+    var SHORT = 320;
+    var iw, ih;
+    if (aspect >= 1){ iw = Math.round(SHORT * aspect); ih = SHORT; }
+    else { iw = SHORT; ih = Math.round(SHORT / aspect); }
+    if (canvas.width !== iw || canvas.height !== ih){
+      canvas.width = iw; canvas.height = ih;
+      ctx.imageSmoothingEnabled = false;
+    }
+    core.resize(iw, ih);
+  }
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+  window.addEventListener('orientationchange', resizeCanvas);
+  if (window.visualViewport){
+    window.visualViewport.addEventListener('resize', resizeCanvas);
+  }
 
   var $ = function(id){ return document.getElementById(id); };
   var hud = $('hud'), menu = $('menu'), lvOver = $('levelup'), deathOver = $('death'),
@@ -1191,8 +1254,10 @@ function boot(){
     if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].indexOf(e.key) >= 0) e.preventDefault();
   });
   document.addEventListener('keyup', function(e){ keys[e.key.toLowerCase()] = false; });
+  /* 屏蔽移动端长按菜单 */
+  document.addEventListener('contextmenu', function(e){ e.preventDefault(); });
 
-  /* ---- 输入：触屏摇杆 ---- */
+  /* ---- 输入：触屏摇杆（相对画布定位，横竖屏均准确） ---- */
   canvas.addEventListener('pointerdown', function(e){
     sfx.ensure();
     if (core.state !== 'PLAYING' || core.paused || core.pendingLevels > 0) return;
@@ -1200,9 +1265,15 @@ function boot(){
     joy.active = true; joy.id = e.pointerId;
     joy.ox = e.clientX; joy.oy = e.clientY;
     joy.dx = 0; joy.dy = 0;
+    var rect = canvas.getBoundingClientRect();
+    var JOY_R = isMobile ? 56 : 48;
     joyEl.style.display = 'block';
-    joyEl.style.left = (e.clientX - 48) + 'px';
-    joyEl.style.top = (e.clientY - 48) + 'px';
+    joyEl.style.left = (e.clientX - rect.left - JOY_R) + 'px';
+    joyEl.style.top = (e.clientY - rect.top - JOY_R) + 'px';
+    var base = joyEl.querySelector('.jbase');
+    base.style.width = (JOY_R * 2) + 'px';
+    base.style.height = (JOY_R * 2) + 'px';
+    base.style.margin = (-JOY_R) + 'px 0 0 ' + (-JOY_R) + 'px';
     var knob = joyEl.querySelector('.jknob');
     knob.style.transform = 'translate(0,0)';
   });
@@ -1210,7 +1281,7 @@ function boot(){
     if (!joy.active || e.pointerId !== joy.id) return;
     var dx = e.clientX - joy.ox, dy = e.clientY - joy.oy;
     var len = Math.sqrt(dx * dx + dy * dy);
-    var max = 46;
+    var max = isMobile ? 54 : 46;
     if (len > max){ dx = dx / len * max; dy = dy / len * max; }
     joy.dx = dx / max; joy.dy = dy / max;
     var knob = joyEl.querySelector('.jknob');

@@ -245,4 +245,37 @@ for (let i = 0; i < 600; i++) c3.update(1 / 60, { dx: 1, dy: 0 });
 if (!isFinite(c3.player.x)) { console.error('空场运行 NaN'); process.exit(1); }
 console.log('    空场运行 10s 正常');
 
+/* 4.5 竖屏/移动端适配测试 */
+console.log('[4.5] 竖屏移动端测试');
+const cm = new GameCoreCtor({ mobile: true });
+cm.resize(320, 640);
+if (cm.VW !== 320 || cm.VH !== 640) { console.error('resize 未生效: ' + cm.VW + 'x' + cm.VH); process.exit(1); }
+if (cm.spawnDist < Math.sqrt(320 * 320 + 640 * 640) / 2 + 60) { console.error('竖屏出生距离过近: ' + cm.spawnDist); process.exit(1); }
+if (cm.boltRange < 460) { console.error('射程异常: ' + cm.boltRange); process.exit(1); }
+if (cm.enemyCap() !== Math.min(110, cm.capEnemies)) { console.error('移动端敌上限异常'); process.exit(1); }
+cm.start();
+for (let f = 0; f < 60 * 180; f++){
+  const t = f * STEP;
+  cm.update(STEP, aiInput(cm, t));
+  while (cm.pendingLevels > 0){
+    const chs = cm.getChoices();
+    if (chs.length === 0){ cm.pendingLevels = 0; break; }
+    cm.applyUpgrade(chs[0].id);
+  }
+  if (cm.enemies.length > cm.capEnemies + 1){ console.error('移动端敌数超上限: ' + cm.enemies.length); process.exit(1); }
+  if (cm.parts.length > cm.capParts || cm.texts.length > cm.capTexts || cm.gems.length > cm.capGems){ console.error('移动端特效/宝石超上限'); process.exit(1); }
+  if (f % 20 === 0) cm.render(fakeCtx, f * STEP * 1000);
+  if (cm.state !== 'PLAYING') break;
+}
+console.log(`    竖屏 3 分钟无崩溃 · 视口=${cm.VW}×${cm.VH} 击杀=${cm.kills} 敌上限=${cm.capEnemies}`);
+
+/* 横屏 resize 切换（旋转屏幕）不应出错 */
+cm.resize(832, 320);
+cm._vign = null;
+for (let f = 0; f < 600; f++){
+  cm.update(STEP, aiInput(cm, f * STEP));
+  if (f % 10 === 0) cm.render(fakeCtx, f * STEP * 1000);
+}
+console.log('    旋转至横屏 832×320 运行 10s 正常，射程=' + cm.boltRange.toFixed(0) + ' 出生距离=' + cm.spawnDist.toFixed(0));
+
 console.log('\n✅ 全部稳定性测试通过');
